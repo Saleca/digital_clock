@@ -4,20 +4,15 @@ cmake_minimum_required(VERSION 3.16)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
-string(TIMESTAMP BUILD_TIMESTAMP "%d/%m/%Y - %H:%M")
 set(PROJECT_VER "0.3.0")
 
-set(JSON_CONTENT [==[
-{
-    "project_version": "@PROJECT_VER@",
-    "build_timestamp": "@BUILD_TIMESTAMP@"
-}
-]==])
-
-# 3. Replace CMake variables inside the string
-string(CONFIGURE "${JSON_CONTENT}" FORMATTED_JSON @ONLY)
-
-# 4. Write directly to the build directory
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/version.json" "${FORMATTED_JSON}")
-
 project(digital_clock)
+
+add_custom_target(versioning ALL
+    COMMAND ${CMAKE_COMMAND}
+        -DPROJECT_VER=${PROJECT_VER}
+        -DOUTPUT_FILE=${CMAKE_BINARY_DIR}/version.json
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/versioning.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/version.json
+    VERBATIM
+)
