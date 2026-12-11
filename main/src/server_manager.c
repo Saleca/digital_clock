@@ -25,6 +25,12 @@ typedef struct
     const uint8_t *end;
 } static_file_t;
 
+extern const uint8_t visibility_on_start[] asm("_binary_visibility_on_svg_start");
+extern const uint8_t visibility_on_end[] asm("_binary_visibility_on_svg_end");
+
+extern const uint8_t visibility_off_start[] asm("_binary_visibility_off_svg_start");
+extern const uint8_t visibility_off_end[] asm("_binary_visibility_off_svg_end");
+
 extern const uint8_t favicon_start[] asm("_binary_favicon_svg_start");
 extern const uint8_t favicon_end[] asm("_binary_favicon_svg_end");
 
@@ -70,6 +76,8 @@ static const static_file_t files[] = {
     {"/update.js", "application/javascript", update_js_start, update_js_end},
     {"/logs.js", "application/javascript", logs_js_start, logs_js_end},
     {"/favicon.svg", "image/svg+xml", favicon_start, favicon_end},
+    {"/visibility_on.svg", "image/svg+xml", visibility_on_start, visibility_on_end},
+    {"/visibility_off.svg", "image/svg+xml", visibility_off_start, visibility_off_end},
 };
 
 static void configure_mdns();
@@ -325,20 +333,22 @@ static void start_captive_dns()
         return;
     }
 
+    /*
     esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
     esp_netif_ip_info_t ip_info;
     esp_netif_get_ip_info(netif, &ip_info);
-
+    
     char ip_addr[16];
     inet_ntoa_r(ip_info.ip.addr, ip_addr, 16);
-
+    
     char captiveportal_uri[40];
     snprintf(captiveportal_uri, sizeof(captiveportal_uri), "http://%s/settings", ip_addr);
-
+    
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_dhcps_stop(netif));
     ESP_ERROR_CHECK(esp_netif_dhcps_option(netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI, captiveportal_uri, strlen(captiveportal_uri)));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_dhcps_start(netif));
-
+    */
+    
     dns_server_config_t config = DNS_SERVER_CONFIG_SINGLE("*", "WIFI_AP_DEF");
     dns_server = start_dns_server(&config);
     ESP_LOGI(TAG, "captive dns start: %s", dns_server != NULL ? "ok" : "FAILED");

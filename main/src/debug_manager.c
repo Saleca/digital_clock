@@ -99,7 +99,7 @@ void debug_manager_add_log(const char *entry, ...)
         return;
     }
 
-    char formatted_entry[256];
+    char formatted_entry[512];
     va_list args;
     va_start(args, entry);
     vsnprintf(formatted_entry, sizeof(formatted_entry), entry, args);

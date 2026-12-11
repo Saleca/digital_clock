@@ -23,20 +23,20 @@ typedef struct
 colour_rgb_t hsv2rgb(colour_hsv_t hsv);
 colour_rgb_t normalize_colour(colour_hsv_t colour);
 
-static const uint16_t RED = 0;
-static const uint16_t ORANGE = 30;
-static const uint16_t YELLOW = 60;
-static const uint16_t LIME = 90;
-static const uint16_t GREEN = 120;
-static const uint16_t MINT = 150;
-static const uint16_t CYAN = 180;
-static const uint16_t AZURE = 210;
-static const uint16_t BLUE = 240;
-static const uint16_t PURPLE = 270;
-static const uint16_t MAGENTA = 300;
-static const uint16_t PINK = 330;
+static const uint16_t HUE_RED = 0;
+static const uint16_t HUE_ORANGE = 30;
+static const uint16_t HUE_YELLOW = 60;
+static const uint16_t HUE_LIME = 90;
+static const uint16_t HUE_GREEN = 120;
+static const uint16_t HUE_MINT = 150;
+static const uint16_t HUE_CYAN = 180;
+static const uint16_t HUE_AZURE = 210;
+static const uint16_t HUE_BLUE = 240;
+static const uint16_t HUE_PURPLE = 270;
+static const uint16_t HUE_MAGENTA = 300;
+static const uint16_t HUE_PINK = 330;
 
-static const colour_rgb_t BLACK = (colour_rgb_t){
+static const colour_rgb_t RGB_BLACK = (colour_rgb_t){
     .red = 0,
     .green = 0,
     .blue = 0,

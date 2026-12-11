@@ -7,6 +7,23 @@
 #include "debug_manager.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "main.h"
+
+typedef enum
+{
+    cardinal_12 = 24,
+    ordinal_1 = 24 + 5,
+    ordinal_2 = 24 + 10,
+    cardinal_3 = 24 + 15,
+    ordinal_4 = 24 + 20,
+    ordinal_5 = 24 + 25,
+    cardinal_6 = 24 + 30,
+    ordinal_7 = 24 + 35,
+    ordinal_8 = 24 + 40,
+    cardinal_9 = 24 + 45,
+    ordinal_10 = 24 + 50,
+    ordinal_11 = 24 + 55,
+} clock_face_tick;
 
 static int get_hour_index(int hour);
 static int get_minute_index(int minute);
@@ -14,8 +31,10 @@ static void set_hour(int hour);
 static void set_minute(int minute);
 static void set_second(int second);
 static void set_default_clock_face(void);
-static void set_brightness(uint8_t brightness);
+static uint8_t effective_brightness(uint8_t relative_brightness, uint8_t global_brightness);
 static void set_colours(void);
+static void set_background_colours();
+static void update_background();
 static bool save_clock_pallet();
 static bool load_clock_pallet();
 
@@ -30,9 +49,9 @@ static esp_err_t save_handler(httpd_req_t *req);
 
 static const char *TAG = "CLOCK_FACE";
 static const char *nvs_clock_face = "data";
-static const uint16_t hour_led_count = 24;
-static const uint16_t min_led_count = 60;
-static const uint16_t total_led_count = hour_led_count + min_led_count;
+#define HOUR_LED_COUNT 24
+#define MIN_LED_COUNT 60
+#define LED_COUNT (HOUR_LED_COUNT + MIN_LED_COUNT)
 
 static route_t get_clock_route = {
     .uri = "/get/clock",
@@ -62,16 +81,24 @@ static int current_hour = -1;
 static int current_minute = -1;
 int current_second = -1;
 
-colour_rgb_t hour_colour;
-colour_rgb_t minute_colour;
-colour_rgb_t second_colour;
-colour_rgb_t background_colour;
+colour_rgb_t hours_colour;
+colour_rgb_t minutes_colour;
+colour_rgb_t seconds_colour;
+
+colour_rgb_t cardinal_colour;
+colour_rgb_t ordinal_colour;
+colour_rgb_t fraction_colour;
+
+uint8_t current_brightness;
+
+// can be used for full hue animation on the spin or simply to map the replacement colour easily
+colour_rgb_t background_colours[LED_COUNT];
 
 void clock_face_init(gpio_num_t data_gpio)
 {
     led_strip_config_t strip_config = {
         .strip_gpio_num = data_gpio,
-        .max_leds = total_led_count,
+        .max_leds = LED_COUNT,
         .led_model = LED_MODEL_WS2812,
         .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB,
         .flags = {
@@ -93,7 +120,7 @@ void clock_face_init(gpio_num_t data_gpio)
         set_default_clock_face();
     }
 
-    set_brightness(clock_face.night_brightness);
+    current_brightness = clock_face.night_brightness;
     set_colours();
     clock_face_update_fill_colours();
 }
@@ -147,26 +174,29 @@ static cJSON *encode_json_colour(const colour_hsv_t *c)
 {
     cJSON *obj = cJSON_CreateObject();
     cJSON_AddNumberToObject(obj, "h", c->hue);
-    cJSON_AddNumberToObject(obj, "s", c->saturation > 0 ? 100 : 0);
-    cJSON_AddNumberToObject(obj, "v", c->brightness > 0 ? 100 : 0);
+    cJSON_AddNumberToObject(obj, "s", c->saturation);
+    cJSON_AddNumberToObject(obj, "v", c->brightness);
     return obj;
 }
 
 static esp_err_t get_clock_handler(httpd_req_t *req)
 {
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddItemToObject(root, "hour_hs", encode_json_colour(&clock_face.hour_hs));
-    cJSON_AddBoolToObject(root, "is_hour_black", clock_face.is_hour_black);
+    cJSON_AddItemToObject(root, "hours_hsv", encode_json_colour(&clock_face.hours_hsv));
 
-    cJSON_AddItemToObject(root, "minute_hs", encode_json_colour(&clock_face.minute_hs));
-    cJSON_AddBoolToObject(root, "is_minute_black", clock_face.is_minute_black);
+    cJSON_AddItemToObject(root, "minutes_hsv", encode_json_colour(&clock_face.minutes_hsv));
 
-    cJSON_AddBoolToObject(root, "has_seconds", clock_face.has_seconds);
-    cJSON_AddItemToObject(root, "second_hs", encode_json_colour(&clock_face.second_hs));
-    cJSON_AddBoolToObject(root, "is_second_black", clock_face.is_second_black);
+    cJSON_AddItemToObject(root, "seconds_hsv", encode_json_colour(&clock_face.seconds_hsv));
+    cJSON_AddBoolToObject(root, "seconds_render", clock_face.seconds_render);
 
-    cJSON_AddItemToObject(root, "background_hs", encode_json_colour(&clock_face.background_hs));
-    cJSON_AddBoolToObject(root, "is_background_black", clock_face.is_background_black);
+    cJSON_AddItemToObject(root, "cardinal_hsv", encode_json_colour(&clock_face.cardinal_hsv));
+    cJSON_AddBoolToObject(root, "cardinal_render", clock_face.cardinal_render);
+
+    cJSON_AddItemToObject(root, "ordinal_hsv", encode_json_colour(&clock_face.ordinal_hsv));
+    cJSON_AddBoolToObject(root, "ordinal_render", clock_face.ordinal_render);
+
+    cJSON_AddItemToObject(root, "fraction_hsv", encode_json_colour(&clock_face.fraction_hsv));
+    cJSON_AddBoolToObject(root, "fraction_render", clock_face.fraction_render);
 
     cJSON_AddNumberToObject(root, "day_brightness", clock_face.day_brightness);
     cJSON_AddNumberToObject(root, "night_brightness", clock_face.night_brightness);
@@ -209,10 +239,12 @@ static esp_err_t post_clock_handler(httpd_req_t *req)
 
     clock_face_t preview_face = {0};
 
-    if (!decode_json_colour(cJSON_GetObjectItem(root, "hour_hs"), &preview_face.hour_hs) ||
-        !decode_json_colour(cJSON_GetObjectItem(root, "minute_hs"), &preview_face.minute_hs) ||
-        !decode_json_colour(cJSON_GetObjectItem(root, "second_hs"), &preview_face.second_hs) ||
-        !decode_json_colour(cJSON_GetObjectItem(root, "background_hs"), &preview_face.background_hs))
+    if (!decode_json_colour(cJSON_GetObjectItem(root, "hours_hsv"), &preview_face.hours_hsv) ||
+        !decode_json_colour(cJSON_GetObjectItem(root, "minutes_hsv"), &preview_face.minutes_hsv) ||
+        !decode_json_colour(cJSON_GetObjectItem(root, "seconds_hsv"), &preview_face.seconds_hsv) ||
+        !decode_json_colour(cJSON_GetObjectItem(root, "cardinal_hsv"), &preview_face.cardinal_hsv) ||
+        !decode_json_colour(cJSON_GetObjectItem(root, "ordinal_hsv"), &preview_face.ordinal_hsv) ||
+        !decode_json_colour(cJSON_GetObjectItem(root, "fraction_hsv"), &preview_face.fraction_hsv))
     {
         cJSON_Delete(root);
         httpd_resp_set_status(req, "400 Bad Request");
@@ -220,29 +252,27 @@ static esp_err_t post_clock_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
-    cJSON *j_is_hour_black = cJSON_GetObjectItem(root, "is_hour_black");
-    cJSON *j_is_minute_black = cJSON_GetObjectItem(root, "is_minute_black");
-    cJSON *j_has_seconds = cJSON_GetObjectItem(root, "has_seconds");
-    cJSON *j_is_second_black = cJSON_GetObjectItem(root, "is_second_black");
-    cJSON *j_is_bg_black = cJSON_GetObjectItem(root, "is_background_black");
-    cJSON *j_day = cJSON_GetObjectItem(root, "day_brightness");
-    cJSON *j_night = cJSON_GetObjectItem(root, "night_brightness");
+    cJSON *json_seconds_render = cJSON_GetObjectItem(root, "seconds_render");
+    cJSON *json_cardinal_render = cJSON_GetObjectItem(root, "cardinal_render");
+    cJSON *json_ordinal_render = cJSON_GetObjectItem(root, "ordinal_render");
+    cJSON *json_fraction_render = cJSON_GetObjectItem(root, "fraction_render");
+    cJSON *json_day_brightness = cJSON_GetObjectItem(root, "day_brightness");
+    cJSON *json_night_brightness = cJSON_GetObjectItem(root, "night_brightness");
 
-    if (!cJSON_IsBool(j_has_seconds) ||
-        !cJSON_IsBool(j_is_bg_black) ||
-        !cJSON_IsBool(j_is_hour_black) ||
-        !cJSON_IsBool(j_is_minute_black) ||
-        !cJSON_IsBool(j_is_second_black))
+    if (!cJSON_IsBool(json_seconds_render) ||
+        !cJSON_IsBool(json_cardinal_render) ||
+        !cJSON_IsBool(json_ordinal_render) ||
+        !cJSON_IsBool(json_fraction_render))
     {
         cJSON_Delete(root);
         httpd_resp_set_status(req, "400 Bad Request");
-        httpd_resp_sendstr(req, "{\"error\":\"has_seconds and is_X_black must be booleans\"}");
+        httpd_resp_sendstr(req, "{\"error\":\" x_render must be booleans\"}");
         return ESP_OK;
     }
 
-    if (!cJSON_IsNumber(j_day) || !valid_percent(j_day->valueint) ||
-        !cJSON_IsNumber(j_night) || !valid_percent(j_night->valueint) ||
-        j_night->valueint > j_day->valueint)
+    if (!cJSON_IsNumber(json_day_brightness) || !valid_percent(json_day_brightness->valueint) ||
+        !cJSON_IsNumber(json_night_brightness) || !valid_percent(json_night_brightness->valueint) ||
+        json_night_brightness->valueint > json_day_brightness->valueint)
     {
         cJSON_Delete(root);
         httpd_resp_set_status(req, "400 Bad Request");
@@ -253,20 +283,19 @@ static esp_err_t post_clock_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"ok\":true}");
 
-    preview_face.is_hour_black = cJSON_IsTrue(j_is_hour_black);
-    preview_face.is_minute_black = cJSON_IsTrue(j_is_minute_black);
-    preview_face.has_seconds = cJSON_IsTrue(j_has_seconds);
-    preview_face.is_second_black = cJSON_IsTrue(j_is_second_black);
-    preview_face.is_background_black = cJSON_IsTrue(j_is_bg_black);
-    preview_face.day_brightness = (uint8_t)j_day->valueint;
-    preview_face.night_brightness = (uint8_t)j_night->valueint;
+    preview_face.seconds_render = cJSON_IsTrue(json_seconds_render);
+    preview_face.cardinal_render = cJSON_IsTrue(json_cardinal_render);
+    preview_face.ordinal_render = cJSON_IsTrue(json_ordinal_render);
+    preview_face.fraction_render = cJSON_IsTrue(json_fraction_render);
+    preview_face.day_brightness = (uint8_t)json_day_brightness->valueint;
+    preview_face.night_brightness = (uint8_t)json_night_brightness->valueint;
 
     cJSON_Delete(root);
 
     clock_face = preview_face;
     clock_face_set_day_mode(wifi_manager_sta_connected ? time_manager_is_day() : false);
-    clock_face_update_fill_colours();
-
+    time_manager_wake();
+    
     return ESP_OK;
 }
 
@@ -339,129 +368,148 @@ static void set_default_clock_face(void)
         .brightness = 100,
     };
 
-    clock_face.is_hour_black = false;
-    clock_face.is_minute_black = false;
-    colour_hs.hue = YELLOW;
-    clock_face.hour_hs = colour_hs;
-    clock_face.minute_hs = colour_hs;
+    colour_hs.hue = HUE_CYAN;
+    clock_face.hours_hsv = colour_hs;
+    clock_face.minutes_hsv = colour_hs;
 
-    clock_face.has_seconds = true;
-    clock_face.is_second_black = false;
+    clock_face.seconds_render = true;
     colour_hs.saturation = 0;
-    colour_hs.brightness = 100,
-    clock_face.second_hs = colour_hs;
+    colour_hs.brightness = 50;
+    clock_face.seconds_hsv = colour_hs;
 
-    clock_face.is_background_black = true;
+    clock_face.cardinal_render = true;
+    colour_hs.hue = HUE_RED;
+    colour_hs.saturation = 100;
+    colour_hs.brightness = 50;
+    clock_face.cardinal_hsv = colour_hs;
+
+    clock_face.ordinal_render = true;
+    colour_hs.hue = HUE_ORANGE;
+    colour_hs.saturation = 100;
+    colour_hs.brightness = 25;
+    clock_face.ordinal_hsv = colour_hs;
+
+    clock_face.fraction_render = false;
     colour_hs.saturation = 0;
     colour_hs.brightness = 0;
-    clock_face.background_hs = colour_hs;
+    clock_face.fraction_hsv = colour_hs;
 
     clock_face.day_brightness = 50;
     clock_face.night_brightness = 5;
 }
 
+static void set_background_colours()
+{
+    for (int i = 0; i < LED_COUNT; i++)
+    {
+        switch (i)
+        {
+        case cardinal_12:
+        case cardinal_3:
+        case cardinal_6:
+        case cardinal_9:
+            background_colours[i] = cardinal_colour;
+            break;
+        case ordinal_1:
+        case ordinal_2:
+        case ordinal_4:
+        case ordinal_5:
+        case ordinal_7:
+        case ordinal_8:
+        case ordinal_10:
+        case ordinal_11:
+            background_colours[i] = ordinal_colour;
+            break;
+        default:
+            background_colours[i] = fraction_colour;
+            break;
+        }
+    }
+}
+
 void clock_face_update_fill_colours(void)
 {
-    clock_face_fill_hours(background_colour);
-    clock_face_fill_minutes(background_colour);
+    update_background();
 }
+// clock_face_fill_hours(background_colours);
+// clock_face_fill_minutes(background_colours);
 
 void clock_face_set_day_mode(bool day)
 {
     if (day)
     {
-        set_brightness(clock_face.day_brightness);
+        current_brightness = clock_face.day_brightness;
     }
     else
     {
-        set_brightness(clock_face.night_brightness);
+        current_brightness = clock_face.night_brightness;
     }
     set_colours();
     clock_face_update_fill_colours();
     clock_face_set_time(current_hour, current_minute, current_second);
 }
 
-static void set_brightness(uint8_t brightness)
+static uint8_t effective_brightness(uint8_t relative_brightness, uint8_t global_brightness)
 {
-    if (!clock_face.is_hour_black)
-    {
-        clock_face.hour_hs.brightness = brightness;
-    }
-    else
-    {
-        clock_face.hour_hs.brightness = 0;
-    }
+    return (uint8_t)((relative_brightness * global_brightness + 50) / 100);
+}
 
-    if (!clock_face.is_minute_black)
-    {
-        clock_face.minute_hs.brightness = brightness;
-    }
-    else
-    {
-        clock_face.minute_hs.brightness = 0;
-    }
-
-    if (!clock_face.is_second_black)
-    {
-        clock_face.second_hs.brightness = brightness;
-    }
-    else
-    {
-        clock_face.second_hs.brightness = 0;
-    }
-
-    if (!clock_face.is_background_black)
-    {
-        clock_face.background_hs.brightness = brightness;
-    }
-    else
-    {
-        clock_face.background_hs.brightness = 0;
-    }
+static colour_rgb_t convert_colour(colour_hsv_t hsv)
+{
+    return hsv2rgb((colour_hsv_t){
+        .hue = hsv.hue,
+        .saturation = hsv.saturation,
+        .brightness = effective_brightness(hsv.brightness, current_brightness),
+    });
 }
 
 static void set_colours(void)
 {
-    if (clock_face.is_hour_black)
+    hours_colour = convert_colour(clock_face.hours_hsv);
+    minutes_colour = convert_colour(clock_face.minutes_hsv);
+
+    if (clock_face.seconds_render)
     {
-        hour_colour = BLACK;
+        seconds_colour = convert_colour(clock_face.seconds_hsv);
     }
     else
     {
-        hour_colour = normalize_colour(clock_face.hour_hs);
+        seconds_colour = RGB_BLACK;
     }
 
-    if (clock_face.is_minute_black)
+    if (clock_face.cardinal_render)
     {
-        minute_colour = BLACK;
+        cardinal_colour = convert_colour(clock_face.cardinal_hsv);
     }
     else
     {
-        minute_colour = normalize_colour(clock_face.minute_hs);
+        cardinal_colour = RGB_BLACK;
     }
 
-    if (clock_face.is_second_black)
+    if (clock_face.ordinal_render)
     {
-        second_colour = BLACK;
+        ordinal_colour = convert_colour(clock_face.ordinal_hsv);
     }
     else
     {
-        second_colour = normalize_colour(clock_face.second_hs);
+        ordinal_colour = RGB_BLACK;
     }
 
-    if (clock_face.is_background_black)
+    if (clock_face.fraction_render)
     {
-        background_colour = BLACK;
+        fraction_colour = convert_colour(clock_face.fraction_hsv);
     }
     else
     {
-        background_colour = normalize_colour(clock_face.background_hs);
+        fraction_colour = RGB_BLACK;
     }
+
+    set_background_colours();
 }
 
 void clock_face_set_time(int hour, int minute, int second)
 {
-    // ESP_LOGI(TAG, "%d:%d:%d", hour, minute, clock_face.has_seconds ? second : -1);
+    // ESP_LOGI(TAG, "%d:%d:%d", hour, minute, clock_face.seconds_render ? second : -1);
 
     set_hour(hour);
     set_minute(minute);
@@ -472,7 +520,7 @@ void clock_face_set_time(int hour, int minute, int second)
 
 static void set_second(int second)
 {
-    if (!clock_face.has_seconds )
+    if (!clock_face.seconds_render)
     {
         if (current_second == -1)
         {
@@ -490,7 +538,7 @@ static void set_second(int second)
         }
         else
         {
-            clock_face_set_pixel(get_minute_index(current_second), background_colour);
+            clock_face_set_pixel(get_minute_index(current_second), background_colours[get_minute_index(current_second)]);
         }
     }
 
@@ -501,14 +549,14 @@ static void set_second(int second)
     }
 
     // ESP_LOGI(TAG, "second %d - index %d", current_second, get_minute_index(current_second));
-    clock_face_set_pixel(get_minute_index(current_second), second_colour);
+    clock_face_set_pixel(get_minute_index(current_second), seconds_colour);
 }
 
 static void set_minute(int minute)
 {
     if (current_minute != -1)
     {
-        clock_face_set_pixel(get_minute_index(current_minute), background_colour);
+        clock_face_set_pixel(get_minute_index(current_minute), background_colours[get_minute_index(current_minute)]);
     }
 
     current_minute = minute;
@@ -518,7 +566,7 @@ static void set_minute(int minute)
     }
 
     // ESP_LOGI(TAG, "minute %d - index %d", current_minute, get_minute_index(current_minute));
-    clock_face_set_pixel(get_minute_index(current_minute), minute_colour);
+    clock_face_set_pixel(get_minute_index(current_minute), minutes_colour);
 }
 
 static void set_hour(int hour)
@@ -527,8 +575,8 @@ static void set_hour(int hour)
     if (current_hour != -1)
     {
         hour_index = get_hour_index(current_hour);
-        clock_face_set_pixel(hour_index, background_colour);
-        clock_face_set_pixel(hour_index + 1, background_colour);
+        clock_face_set_pixel(hour_index, background_colours[hour_index]);
+        clock_face_set_pixel(hour_index + 1, background_colours[hour_index]);
     }
 
     current_hour = hour;
@@ -540,26 +588,34 @@ static void set_hour(int hour)
     hour_index = get_hour_index(current_hour);
 
     // ESP_LOGI(TAG, "hour %d - index %d", current_hour, hour_index);
-    clock_face_set_pixel(hour_index, hour_colour);
-    clock_face_set_pixel(hour_index + 1, hour_colour);
+    clock_face_set_pixel(hour_index, hours_colour);
+    clock_face_set_pixel(hour_index + 1, hours_colour);
 }
 
 void clock_face_set_pixel(int i, colour_rgb_t colour)
 {
-    //ESP_LOGI(TAG, "i %d - colour (%d,%d,%d)", i, colour.red, colour.green, colour.blue);
+    // ESP_LOGI(TAG, "i %d - colour (%d,%d,%d)", i, colour.red, colour.green, colour.blue);
     led_strip_set_pixel(led_strip, i, colour.red, colour.green, colour.blue);
+}
+
+static void update_background()
+{
+    for (int i = 0; i < LED_COUNT; i++)
+    {
+        clock_face_set_pixel(i, background_colours[i]);
+    }
 }
 
 void clock_face_fill_hours(colour_rgb_t colour)
 {
-    for (int i = 0; i < hour_led_count; i++)
+    for (int i = 0; i < HOUR_LED_COUNT; i++)
     {
         clock_face_set_pixel(i, colour);
     }
 }
 void clock_face_fill_minutes(colour_rgb_t colour)
 {
-    for (int i = hour_led_count; i < total_led_count; i++)
+    for (int i = HOUR_LED_COUNT; i < LED_COUNT; i++)
     {
         clock_face_set_pixel(i, colour);
     }
@@ -574,7 +630,7 @@ static int get_hour_index(int hour)
 // 0-59
 static int get_minute_index(int minute)
 { //
-    return hour_led_count + minute;
+    return HOUR_LED_COUNT + minute;
 }
 
 // ANIMATIONS
@@ -607,17 +663,17 @@ void clock_face_colour_wheel(uint8_t brightness)
         .brightness = brightness,
         .saturation = 100,
     };
-    int hue_step = 360 / (total_led_count - hour_led_count);
+    int hue_step = 360 / (LED_COUNT - HOUR_LED_COUNT);
     int hue_step_hour = 360 / 12;
     colour.hue = 0;
-    for (int i = 0; i < hour_led_count; i += 2)
+    for (int i = 0; i < HOUR_LED_COUNT; i += 2)
     {
         clock_face_set_pixel(i, normalize_colour(colour));
         clock_face_set_pixel(i + 1, normalize_colour(colour));
         colour.hue += hue_step_hour;
     }
     colour.hue = 0;
-    for (int i = hour_led_count; i < total_led_count; i++)
+    for (int i = HOUR_LED_COUNT; i < LED_COUNT; i++)
     {
         clock_face_set_pixel(i, normalize_colour(colour));
         colour.hue += hue_step;

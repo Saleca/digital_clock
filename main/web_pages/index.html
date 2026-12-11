@@ -24,11 +24,76 @@
     <h1>Relógio</h1>
     <p>Escolhe a cor dos ponteiros, ajusta o brilho, pré-visualiza no dispositivo e guarda.</p>
 
-    <div id="colour-cards"></div>
+    <div class="colour-card" id="card-hours">
+        <div class="nav-bar" data-slot="hours">
+            <div class="swatch" id="swatch-hours" style="background: rgb(0, 255, 255);"></div>
+            <h2>Horas</h2>
+        </div>
+        <input type="range" class="hue-slider" id="hue-hours" min="0" max="359" value="180">
+        <input type="range" class="saturation-slider" id="saturation-hours" min="0" max="100" value="100">
+        <input type="range" class="brightness-slider" id="brightness-hours" min="0" max="100" value="100">
+    </div>
 
-    <div class="checkbox-row">
-        <input type="checkbox" id="has-seconds" checked>
-        <label for="has-seconds">Mostrar ponteiro dos segundos</label>
+    <div class="colour-card" id="card-minutes">
+        <div class="nav-bar" data-slot="minutes">
+            <div class="swatch" id="swatch-minutes" style="background: rgb(0, 255, 255);"></div>
+            <h2>Minutos</h2>
+        </div>
+        <input type="range" class="hue-slider" id="hue-minutes" min="0" max="359" value="180">
+        <input type="range" class="saturation-slider" id="saturation-minutes" min="0" max="100" value="100">
+        <input type="range" class="brightness-slider" id="brightness-minutes" min="0" max="100" value="100">
+    </div>
+
+    <div class="colour-card" id="card-seconds">
+        <div class="nav-bar" data-slot="seconds">
+            <div class=" swatch" id="swatch-seconds" style="background: rgb(255, 255, 255);"></div>
+        <h2>Segundos</h2>
+        <img class="visibility-icon" id="visibility-seconds" src="visibility_off.svg" title="ignorar" alt="visibilidade"
+            width="32" height="32">
+    </div>
+    <input type="range" class="hue-slider" id="hue-seconds" min="0" max="359" value="180">
+    <input type="range" class="saturation-slider" id="saturation-seconds" min="0" max="100" value="0">
+    <input type="range" class="brightness-slider" id="brightness-seconds" min="0" max="100" value="50">
+    </div>
+
+    <div class="colour-card" id="card-cardinal">
+        <div class="nav-bar" data-slot="cardinal">
+            <div class="swatch" id="swatch-cardinal" style="background: rgb(255, 0, 0);"></div>
+            <h2>Fundo (cardinal)</h2>
+            <img class="visibility-icon" id="visibility-cardinal" src="visibility_off.svg" title="ignorar"
+                alt="visibilidade" width="32" height="32">
+
+        </div>
+        <input type="range" class="hue-slider" id="hue-cardinal" min="0" max="359" value="0">
+        <input type="range" class="saturation-slider" id="saturation-cardinal" min="0" max="100" value="100">
+        <input type="range" class="brightness-slider" id="brightness-cardinal" min="0" max="100" value="50">
+    </div>
+
+    <div class="colour-card" id="card-ordinal">
+        <div class="nav-bar" data-slot="ordinal">
+            <div class="swatch" id="swatch-ordinal" style="background: rgb(255, 128, 0);"></div>
+            <h2>Fundo (Ordinal)</h2>
+            <img class="visibility-icon" id="visibility-ordinal" src="visibility_off.svg" title="ignorar"
+                alt="visibilidade" width="32" height="32">
+        </div>
+        <input type="range" class="hue-slider" id="hue-ordinal" min="0" max="359" value="30">
+        <input type="range" class="saturation-slider" id="saturation-ordinal" min="0" max="100" value="100">
+        <input type="range" class="brightness-slider" id="brightness-ordinal" min="0" max="100" value="25">
+    </div>
+
+    <div class="colour-card" id="card-fraction">
+        <div class="nav-bar" data-slot="fraction">
+            <div class="swatch" id="swatch-fraction" style="background: rgb(0, 0, 0);"></div>
+            <h2>Fundo (Fração)</h2>
+            <img class="visibility-icon" id="visibility-fraction" src="visibility_on.svg" title="mostrar"
+                alt="visibilidade" width="32" height="32">
+
+        </div>
+        <input type="range" class="hue-slider" id="hue-fraction" min="0" max="359" value="0" hidden>
+        <input type="range" class="saturation-slider" id="saturation-fraction" min="0" max="100" value="0"
+            hidden>
+        <input type="range" class="brightness-slider" id="brightness-fraction" min="0" max="100" value="0"
+            hidden>
     </div>
 
     <div class="slider-block">
@@ -47,7 +112,7 @@
         <input type="range" id="night-brightness" min="1" max="100" value="20">
     </div>
 
-    <button id="preview-colours-btn" onclick="preview_colours()">Preview</button>
+    <button id="preview-colours-btn" onclick="preview_colours()">Pre-visualizar</button>
     <div class="feedback" id="fb-colour"></div>
 
     <script src="clock_face.js" defer></script>

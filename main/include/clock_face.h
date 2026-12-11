@@ -7,19 +7,16 @@
 
 typedef struct
 {
-    colour_hsv_t hour_hs;
-    bool is_hour_black;
-
-    colour_hsv_t minute_hs;
-    bool is_minute_black;
-
-    colour_hsv_t second_hs;
-    bool is_second_black;
-    bool has_seconds;
-
-    colour_hsv_t background_hs;
-    bool is_background_black;
-
+    colour_hsv_t hours_hsv;
+    colour_hsv_t minutes_hsv;
+    colour_hsv_t seconds_hsv;
+    bool seconds_render;
+    colour_hsv_t cardinal_hsv;
+    bool cardinal_render;
+    colour_hsv_t ordinal_hsv;
+    bool ordinal_render;
+    colour_hsv_t fraction_hsv;
+    bool fraction_render;
     uint8_t day_brightness;
     uint8_t night_brightness;
 } clock_face_t;

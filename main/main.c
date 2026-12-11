@@ -15,9 +15,21 @@
 #include "time_manager.h"
 #include "clock_face.h"
 #include "debug_manager.h"
+#include "main.h"
+
 static const char *TAG = "LED_CLOCK";
 
 static void time_task(void *arg);
+
+static TaskHandle_t time_task_handle = NULL;
+
+void time_manager_wake(void)
+{
+    if (time_task_handle != NULL)
+    {
+        xTaskNotifyGive(time_task_handle);
+    }
+}
 
 void app_main(void)
 {
@@ -87,7 +99,7 @@ void app_main(void)
             .light_sleep_enable = true};
         esp_pm_configure(&pm_config);
 
-        xTaskCreate(time_task, "time_task", 8192, NULL, 5, NULL);
+        xTaskCreate(time_task, "time_task", 8192, NULL, 5, &time_task_handle);
     }
     else
     {
@@ -133,7 +145,7 @@ static void time_task(void *arg)
         gettimeofday(&tv, NULL);
         uint64_t remaining_ms;
 
-        if (clock_face.has_seconds)
+        if (clock_face.seconds_render)
         {
             remaining_ms = (((1000000ULL - tv.tv_usec) / 1000) + 10) / 10 * 10;
         }
@@ -143,7 +155,8 @@ static void time_task(void *arg)
         }
 
         debug_manager_disable_led();
-        vTaskDelay(pdMS_TO_TICKS(remaining_ms));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(remaining_ms));
+        //vTaskDelay(pdMS_TO_TICKS(remaining_ms));
     }
     vTaskDelete(NULL);
 }

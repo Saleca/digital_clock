@@ -1,28 +1,23 @@
 let colour_pickers = {
-    hour: { label: 'Horas', h: 60, s: 100, v: 100 },
-    minute: { label: 'Minutos', h: 60, s: 100, v: 100 },
-    second: { label: 'Segundos', h: 0, s: 0, v: 100 },
-    background: { label: 'Fundo', h: 0, s: 0, v: 0 },
+    hours: { label: 'Horas', h: 180, s: 100, v: 100, r: true },
+    minutes: { label: 'Minutos', h: 180, s: 100, v: 100, r: true },
+    seconds: { label: 'Segundos', h: 180, s: 0, v: 50, r: true },
+    cardinal: { label: 'Fundo (Cardinal)', h: 0, s: 100, v: 50, r: true },
+    ordinal: { label: 'Fundo (Ordinal)', h: 30, s: 100, v: 25, r: true },
+    fraction: { label: 'Fundo (Fração)', h: 0, s: 0, v: 0, r: false },
 };
+
 const preview_colours_button = document.getElementById('preview-colours-btn');
-const has_seconds_checkbox = document.getElementById('has-seconds');
-const colour_pickers_container = document.getElementById('colour-cards');
 
 const brightness_day_slider = document.getElementById('day-brightness');
-const brightness_night_slider = document.getElementById('night-brightness');
 const brightness_day_value = document.getElementById('day-val');
+
+const brightness_night_slider = document.getElementById('night-brightness');
 const brightness_night_value = document.getElementById('night-val');
 
 let previewed = false;
 
-function colour_picker_mode(colour_picker) {
-    if (colour_picker.s === 0 && colour_picker.v === 0) return 'black';
-    if (colour_picker.s === 0) return 'white';
-    return 'colour';
-}
-
 function hsv2hex(h, s, v) {
-    if (v !== 0) v = 100;
     const sN = s / 100, vN = v / 100;
     const c = vN * sN;
     const x = c * (1 - Math.abs((h / 60) % 2 - 1));
@@ -38,31 +33,69 @@ function hsv2hex(h, s, v) {
     return '#' + toHex(r) + toHex(g) + toHex(b);
 }
 
+function change_sliders_visibility(key, state) {
+    const colour_picker = colour_pickers[key];
+    const visibility = document.getElementById('visibility-' + key);
+    if (!visibility) {
+        return;
+    }
+    if (!state) {
+        visibility.src = "visibility_on.svg";
+        visibility.title = "mostrar";
+        document.getElementById('swatch-' + key).style.background = '#0000';
+    }
+    else {
+        visibility.src = "visibility_off.svg";
+        visibility.title = "ignorar";
+    }
+    document.getElementById('hue-' + key).hidden = !state;
+    document.getElementById('saturation-' + key).hidden = !state;
+    document.getElementById('brightness-' + key).hidden = !state;
+}
+
 function render_colour_picker(key) {
     const colour_picker = colour_pickers[key];
-
-    const mode = colour_picker_mode(colour_picker);
+    change_sliders_visibility(key, colour_picker.r);
+    if (!colour_picker.r) {
+        return;
+    }
     const hex = hsv2hex(colour_picker.h, colour_picker.s, colour_picker.v);
     //console.log(`render ${key}: h=${colour_picker.h} s=${colour_picker.s} v=${colour_picker.v} -> mode=${mode} hex=${hex}`);
 
     document.getElementById('swatch-' + key).style.background = hex;
+    const v = colour_picker.v < 20 ? 20 : colour_picker.v;
+    const s = colour_picker.s < 20 ? 20 : colour_picker.s;
+    const whiteness = (100 - s) * (v / 100);
+    const blackness = 100 - v;
+    document.getElementById('hue-' + key).style.background = `linear-gradient(to right, hwb(0 ${whiteness}% ${blackness}%), hwb(60 ${whiteness}% ${blackness}%), hwb(120 ${whiteness}% ${blackness}%), hwb(180 ${whiteness}% ${blackness}%), hwb(240 ${whiteness}% ${blackness}%), hwb(300 ${whiteness}% ${blackness}%), hwb(0 ${whiteness}% ${blackness}%))`;
+    document.getElementById('hue-' + key).value = colour_picker.h;
 
-    document.querySelectorAll(`.nav-bar[data-slot="${key}"] button`).forEach(btn => {
-        btn.classList.toggle('selected', btn.dataset.mode === mode);
-    });
+    document.getElementById('saturation-' + key).style.background = `linear-gradient(to right, hsl(0,0%,${v}%), ${hsv2hex(colour_picker.h, 100, v)})`;
+    document.getElementById('saturation-' + key).value = colour_picker.s;
 
-    const hue_slider = document.getElementById('hue-' + key);
-    hue_slider.value = colour_picker.h;
-    hue_slider.classList.toggle('disabled-slider', mode !== 'colour');
+    document.getElementById('brightness-' + key).style.background = `linear-gradient(to right, black, ${hsv2hex(colour_picker.h, colour_picker.s, 100)})`;
+    document.getElementById('brightness-' + key).value = colour_picker.v;
+
 }
 
 function remove_preview_mode() {
+    //TODO: handle changes before preview request sets "preview=true" 
     if (previewed) {
         previewed = false;
         preview_colours_button.textContent = 'Pre-visualizar';
         preview_colours_button.classList.remove('save-state');
     }
 }
+
+const GAMMA = 2.2;
+function brightness_from_slider_convertion(brightness) {
+    return brightness === 0 ? 0 : Math.max(1, Math.round(100 * (brightness / 100) ** GAMMA));
+}
+function brightness_to_slider_convertion(brightness) {
+    return Math.round(100 * (brightness / 100) ** (1 / GAMMA));
+}
+const SNAPPED = Array.from({ length: 101 }, (_, pos) =>
+    brightness_to_slider_convertion(brightness_from_slider_convertion(pos)));
 
 async function preview_colours() {
     preview_colours_button.disabled = true;
@@ -72,17 +105,21 @@ async function preview_colours() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    is_hour_black: colour_picker_mode(colour_pickers.hour) === 'black',
-                    hour_hs: { h: colour_pickers.hour.h, s: colour_pickers.hour.s, v: colour_pickers.hour.v },
-                    is_minute_black: colour_picker_mode(colour_pickers.minute) === 'black',
-                    minute_hs: { h: colour_pickers.minute.h, s: colour_pickers.minute.s, v: colour_pickers.minute.v },
-                    has_seconds: has_seconds_checkbox.checked,
-                    is_second_black: colour_picker_mode(colour_pickers.second) === 'black',
-                    second_hs: { h: colour_pickers.second.h, s: colour_pickers.second.s, v: colour_pickers.second.v },
-                    is_background_black: colour_picker_mode(colour_pickers.background) === 'black',
-                    background_hs: { h: colour_pickers.background.h, s: colour_pickers.background.s, v: colour_pickers.background.v },
-                    day_brightness: parseInt(brightness_day_slider.value, 10),
-                    night_brightness: parseInt(brightness_night_slider.value, 10),
+                    hours_hsv: { h: colour_pickers.hours.h, s: colour_pickers.hours.s, v: brightness_from_slider_convertion(colour_pickers.hours.v) },
+                    minutes_hsv: { h: colour_pickers.minutes.h, s: colour_pickers.minutes.s, v: brightness_from_slider_convertion(colour_pickers.minutes.v) },
+
+                    seconds_hsv: { h: colour_pickers.seconds.h, s: colour_pickers.seconds.s, v: brightness_from_slider_convertion(colour_pickers.seconds.v) },
+                    seconds_render: colour_pickers.seconds.r,
+
+                    cardinal_hsv: { h: colour_pickers.cardinal.h, s: colour_pickers.cardinal.s, v: brightness_from_slider_convertion(colour_pickers.cardinal.v) },
+                    cardinal_render: colour_pickers.cardinal.r,
+                    ordinal_hsv: { h: colour_pickers.ordinal.h, s: colour_pickers.ordinal.s, v: brightness_from_slider_convertion(colour_pickers.ordinal.v) },
+                    ordinal_render: colour_pickers.ordinal.r,
+                    fraction_hsv: { h: colour_pickers.fraction.h, s: colour_pickers.fraction.s, v: brightness_from_slider_convertion(colour_pickers.fraction.v) },
+                    fraction_render: colour_pickers.fraction.r,
+
+                    day_brightness: brightness_from_slider_convertion(parseInt(brightness_day_slider.value, 10)),
+                    night_brightness: brightness_from_slider_convertion(parseInt(brightness_night_slider.value, 10)),
                 }),
             });
             if (!r.ok) throw new Error('error ' + r.status);
@@ -107,50 +144,31 @@ async function preview_colours() {
     }
 }
 
-Object.entries(colour_pickers).forEach(([key, colour_picker]) => {
-    const card = document.createElement('div');
-    card.className = 'colour-card';
-    card.id = 'card-' + key;
-    card.innerHTML = `
-    <h2> ${colour_picker.label}</h2>
-    <div class="nav-bar" data-slot="${key}">
-        <div class="swatch" id="swatch-${key}"></div>
-        <button data-mode="colour" class="btn-nav bar-stretch btn-border-left">Cor</button>
-        <button data-mode="white" class="btn-nav bar-stretch btn-border-middle">Branco</button>
-        <button data-mode="black" class="btn-nav bar-stretch btn-border-right">Preto</button>
-    </div>
-    <input type="range" class="hue-slider" id="hue-${key}" min="0" max="359" value="${colour_picker.h}">
-    `;
-    colour_pickers_container.appendChild(card);
-});
-
 Object.keys(colour_pickers).forEach(key => {
-    document.querySelector(`.nav-bar[data-slot="${key}"]`).addEventListener('click', (e) => {
-        const btn = e.target.closest('button');
-        if (!btn) {
-            return;
-        }
+    const colour_picker = colour_pickers[key];
+    const visibility = document.getElementById('visibility-' + key);
+    if (visibility) {
+        visibility.addEventListener('click', () => {
+            colour_picker.r = !colour_picker.r;
+            render_colour_picker(key);
+            remove_preview_mode();
+        });
+    }
 
-        const colour_picker = colour_pickers[key];
-        if (btn.dataset.mode === 'colour') {
-            colour_picker.s = 100;
-            colour_picker.v = 100;
-        }
-        else if (btn.dataset.mode === 'white') {
-            colour_picker.s = 0;
-            colour_picker.v = 100;
-        }
-        else if (btn.dataset.mode === 'black') {
-            colour_picker.s = 0;
-            colour_picker.v = 0;
-        }
-
+    document.getElementById('hue-' + key).addEventListener('input', (e) => {
+        colour_picker.h = parseInt(e.target.value, 10);
         render_colour_picker(key);
         remove_preview_mode();
     });
 
-    document.getElementById('hue-' + key).addEventListener('input', (e) => {
-        colour_pickers[key].h = parseInt(e.target.value, 10);
+    document.getElementById('saturation-' + key).addEventListener('input', (e) => {
+        colour_picker.s = parseInt(e.target.value, 10);
+        render_colour_picker(key);
+        remove_preview_mode();
+    });
+
+    document.getElementById('brightness-' + key).addEventListener('input', (e) => {
+        colour_picker.v = SNAPPED[parseInt(e.target.value, 10)];
         render_colour_picker(key);
         remove_preview_mode();
     });
@@ -159,6 +177,7 @@ Object.keys(colour_pickers).forEach(key => {
 });
 
 brightness_day_slider.addEventListener('input', () => {
+    brightness_day_slider.value = SNAPPED[parseInt(brightness_day_slider.value, 10)];
     const day = parseInt(brightness_day_slider.value, 10);
     const night = parseInt(brightness_night_slider.value, 10);
     if (day < night) {
@@ -170,6 +189,7 @@ brightness_day_slider.addEventListener('input', () => {
 });
 
 brightness_night_slider.addEventListener('input', () => {
+    brightness_night_slider.value = SNAPPED[parseInt(brightness_night_slider.value, 10)];
     const day = parseInt(brightness_day_slider.value, 10);
     const night = parseInt(brightness_night_slider.value, 10);
     if (night > day) {
@@ -177,11 +197,6 @@ brightness_night_slider.addEventListener('input', () => {
         brightness_day_value.textContent = night;
     }
     brightness_night_value.textContent = night;
-    remove_preview_mode();
-});
-
-has_seconds_checkbox.addEventListener('change', () => {
-    document.getElementById('card-second').classList.toggle('hidden-slot', !has_seconds_checkbox.checked);
     remove_preview_mode();
 });
 
@@ -194,21 +209,21 @@ fetch(routes.get_clock)
     })
     .then(data => {
         Object.keys(colour_pickers).forEach(key => {
-            const hsv = data[key + '_hs'];
+            const hsv = data[key + '_hsv'];
             colour_pickers[key].h = hsv.h;
             colour_pickers[key].s = hsv.s;
-            colour_pickers[key].v = hsv.v;
+            colour_pickers[key].v = brightness_to_slider_convertion(hsv.v);
+            colour_pickers[key].r = data[key + '_render'] ?? true;
+
             render_colour_picker(key);
         });
 
-        has_seconds_checkbox.checked = data.has_seconds;
-        document.getElementById('card-second').classList.toggle('hidden-slot', !data.has_seconds);
 
-        brightness_day_slider.value = data.day_brightness;
-        brightness_day_value.textContent = data.day_brightness;
+        brightness_day_slider.value = brightness_to_slider_convertion(data.day_brightness);
+        brightness_day_value.textContent = brightness_day_slider.value;
 
-        brightness_night_slider.value = data.night_brightness;
-        brightness_night_value.textContent = data.night_brightness;
+        brightness_night_slider.value = brightness_to_slider_convertion(data.night_brightness);
+        brightness_night_value.textContent = brightness_night_slider.value;
         feedback('colour', true, 'loaded colours');
     })
     .catch(err => {
